@@ -2,6 +2,11 @@
 
 Releases are git tags. Each section below is the public release note for that tag.
 
+## 0.2.1
+
+Documentation only: the README has a section on blocking (which notice to block on, what the drop
+action needs, what blocking does not cover) and says where site settings belong.
+
 ## 0.2.0
 
 Detection rule changed: a request is flagged only when its decoded path has a separator-class

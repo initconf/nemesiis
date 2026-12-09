@@ -90,10 +90,41 @@ Only requests from a non-local client to a local server are examined, as decided
 | `NemesIIS::max_path_bytes` | `32768` | path bytes inspected; a longer path is cut and marked `limited` |
 | `NemesIIS::sep_bytes`, `quote_bytes`, `dot_dir`, `chain_marks` | see `scripts/main.zeek` | the patterns |
 
-Example site file, loaded after the package:
+These settings do not go into the package. Put them in your own site configuration: `local.zeek`
+in Zeek's site directory (`zeek-config --site_dir` prints it), or a file of your own loaded from
+`local.zeek` after the package. Example:
 
     redef NemesIIS::email_notes += { NemesIIS::Separator_URI_2xx };
     redef NemesIIS::exempt_clients += { 192.0.2.0/24 };
+
+The package's own notice policy is `scripts/notice-policy.zeek`. It only adds the actions named in
+`email_notes` and `drop_notes`; a `Notice::policy` hook in your site configuration can act on the
+two notice types as well.
+
+## Blocking
+
+`NemesIIS::Separator_URI` is the notice to block on. `Separator_URI_2xx` is only raised for a
+request that already raised `Separator_URI` from the same client, so it never names a client the
+first notice missed. A reasonable split is to drop on the first and send mail on the second:
+
+    @load frameworks/notice/actions/drop
+    redef NemesIIS::drop_notes += { NemesIIS::Separator_URI };
+    redef NemesIIS::email_notes += { NemesIIS::Separator_URI_2xx };
+
+`ACTION_DROP` is carried out by Zeek's `frameworks/notice/actions/drop` script through NetControl,
+so it needs that script loaded and a NetControl backend configured. The package adds the action
+only for a non-local source that is not in `exempt_clients`. If you block through your own
+`Notice::policy` hook instead, match on `n$note == NemesIIS::Separator_URI`.
+
+What blocking does not do:
+
+- It is reactive. The exploit is one request, and that request has reached the server when the
+  notice is raised. The block stops later requests from that address.
+- A request that could be inspected only in part and was not flagged raises the weird
+  `nemesiis_path_partly_inspected`, not a notice, so nothing is blocked. Watch `weird.log` for it.
+- `Separator_URI` is suppressed for `NemesIIS::suppress` (10 minutes) per client/server pair, and
+  Zeek does not run the notice policy for a suppressed notice. If your blocks expire sooner than
+  that, a repeat inside the window is not blocked again: lower `NemesIIS::suppress`.
 
 ## Blind spots
 
