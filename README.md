@@ -3,33 +3,6 @@
 Zeek detection for CVE-2026-142748 ("NemesIIS"), an ASP.NET code-injection flaw reached through the
 URL path of a request to IIS.
 
-## Credit
-
-The detection rule and the path decoding in this package are adapted from Corelight's
-[CVE-2026-142748 package](https://github.com/corelight/cve-2026-142748) (commit 27b611c),
-Copyright (c) 2026, Corelight, Inc., used under the BSD 3-Clause License. Its licence text is in
-[`COPYING.corelight`](COPYING.corelight). Specifically, from that package:
-
-- the rule itself: a noncanonical dot directory and a curly or full-width double quote in the
-  same decoded path, and the regular expressions for both;
-- the decoding: the path taken from the request target as sent, cut at the first literal `?`,
-  an absolute-form authority removed, and decoded in repeated rounds of `%XX` and `%uXXXX`
-  (`%uXXXX` converted to UTF-8, lone UTF-16 surrogates left as written);
-- the inspection limits: the `decode_passes` and `max_path_bytes` options, their defaults (4 and
-  32768), and marking a request `limited` only when one more round would still change the path.
-
-The function that decodes one escape (`decode_token` in `scripts/main.zeek`) follows Corelight's
-`decode_escape` closely.
-
-What this package adds: every separator-class character counts (Corelight's higher-level notice
-requires U+2028), all requests on a connection are inspected, replies are followed
-(`Separator_URI_2xx`), and flagged requests are written to `nemesiis.log`. Corelight's package also
-has things this one does not, among them a notice for VB code structure in the path, an
-`Inspection_Limit` notice, Suricata rules and an HTTP/2 adapter.
-
-Corelight's name is used here only to credit its work. Corelight has not reviewed or endorsed this
-package.
-
 ## What it detects
 
 The public exploit closes the `#ExternalSource("...")` line that the ASP.NET Visual Basic code
@@ -49,9 +22,11 @@ are not flagged without the other two.
 
 The path is decoded from the request target as sent (not from Zeek's `unescaped_URI`), in up to
 `decode_passes` rounds of `%XX` and `%uXXXX` decoding, with `%uXXXX` converted to UTF-8. Double- and
-triple-encoded forms are therefore seen. The rule and the decoding are adapted from Corelight's
-package (see Credit); the difference is that every separator-class character counts here, not
-only U+2028.
+triple-encoded forms are therefore seen.
+
+Every separator-class character counts, not only U+2028; every request on a connection is
+inspected; the reply is followed (`Separator_URI_2xx`); and each flagged request is written to
+`nemesiis.log`.
 
 | Notice | When | Default |
 |---|---|---|
@@ -244,3 +219,49 @@ What blocking does not do:
   package, and none of the requests that had separators without the exploit structure (typographic
   spaces in file names, traversal probes). Measure on your own traffic before turning on
   `ACTION_EMAIL` or `ACTION_DROP`.
+
+## Relation to Corelight's package
+
+Corelight publishes its own detection for this CVE,
+[corelight/cve-2026-142748](https://github.com/corelight/cve-2026-142748). The comparison below is
+with its commit 27b611c, at default settings.
+
+**What this package does that Corelight's does not**
+
+| | nemesiis | Corelight's package |
+|---|---|---|
+| Line-separator characters | every separator-class character counts (U+2000–U+200A, U+2028, U+2029, U+0085), and the ones found are named in the log | only U+2028 raises the higher-level notice |
+| Requests inspected | every request on a connection | the first three (an option) |
+| Direction | only requests from a non-local client to a local server | every request |
+| The server's answer | followed: `Separator_URI_2xx` when the reply is 2xx; status and body length logged; an interim `100 Continue` is skipped; a request with no reply is still logged | not looked at |
+| Own log | `nemesiis.log`, one line per flagged request | notices only |
+| A path longer than `max_path_bytes` | the first `max_path_bytes` are inspected | not inspected; a notice says so |
+| Site controls | exempt client subnets; options naming the notices to mail or drop; a site config file read with the package | notice suppression and context options |
+
+**What Corelight's package has that this one does not**
+
+- `Suspicious_Path`: a quote and a dot directory in one path are reported even without a
+  separator. Here a separator is required as well.
+- `Code_Injection_Path`: a higher-level notice when the path also holds Visual Basic code
+  structure.
+- `Inspection_Limit`: a notice when a limit prevented full inspection. Here that is a weird
+  (`nemesiis_path_partly_inspected`).
+- Suricata rules and an HTTP/2 adapter.
+- A bound on how much of the URI is copied into a notice.
+
+**What is adapted from it**
+
+Two parts of `scripts/main.zeek`, about 50 of its 265 lines:
+
+- the routine that decodes the request path: `decode_token` and the decoding steps in `inspect()`
+  (path taken from the request target as sent, cut at the first `?`, decoded in rounds), with the
+  `decode_passes` and `max_path_bytes` options and their defaults;
+- the two patterns for a Unicode double quote and a noncanonical dot directory, and the idea of
+  requiring both in the same path.
+
+Everything else is this package's own: the separator rule, direction, reply tracking, the log, the
+notice policy, the site configuration, and all tests and traces.
+
+Corelight's code is Copyright (c) 2026, Corelight, Inc., and used under the BSD 3-Clause License;
+the licence text is in [`COPYING.corelight`](COPYING.corelight). Corelight has not reviewed or
+endorsed this package.

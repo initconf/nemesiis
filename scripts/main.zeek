@@ -17,14 +17,14 @@
 ##! decode_passes rounds of %XX and %uXXXX decoding (%uXXXX becomes UTF-8), so double-encoded forms are
 ##! seen too.
 ##!
-##! Adapted from Corelight's CVE-2026-142748 package, https://github.com/corelight/cve-2026-142748
-##! (commit 27b611c), Copyright (c) 2026, Corelight, Inc., BSD 3-Clause License; licence text in
-##! COPYING.corelight. Taken from it: the dot-directory + quote rule and its patterns (quote_bytes,
-##! dot_dir), escape_re, decode_token (from decode_escape), the path extraction, decode loop and
-##! limited check in inspect(), and the decode_passes / max_path_bytes options and defaults.
-##!
 ##! Output: notice.log (Separator_URI, Separator_URI_2xx) and nemesiis.log (one line per flagged
 ##! request, keyed by uid and trans_depth). All state is per connection: no cluster messages.
+##!
+##! Credit: two parts of this file are adapted from Corelight's CVE-2026-142748 package,
+##! https://github.com/corelight/cve-2026-142748 (commit 27b611c), Copyright (c) 2026, Corelight, Inc.,
+##! BSD 3-Clause License (text in COPYING.corelight): the path decoding (escape_re, decode_token, the
+##! path extraction, decode loop and limited check in inspect(), the decode_passes / max_path_bytes
+##! options), and the quote_bytes and dot_dir patterns with the idea of requiring both in one path.
 
 @load base/frameworks/notice
 @load base/protocols/http

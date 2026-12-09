@@ -2,6 +2,12 @@
 
 Releases are git tags. Each section below is the public release note for that tag.
 
+## 0.3.1
+
+Documentation only: the README ends with a section on the relation to Corelight's package: what
+this package does that Corelight's does not, what Corelight's has that this one does not, and
+exactly which parts are adapted from it. It replaces the Credit section at the top.
+
 ## 0.3.0
 
 Site configuration without a second `@load`, and explicit credit to Corelight.
