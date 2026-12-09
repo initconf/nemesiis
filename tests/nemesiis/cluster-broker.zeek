@@ -53,6 +53,11 @@ redef Cluster::nodes = {
 
 @load package-under-test
 
+# A site config file (scripts/site/site.cfg) may exist next to the package; these tests check the
+# package defaults, so it is not read.
+@load base/frameworks/config
+redef Config::config_files = {};
+
 redef Site::local_nets = { 10.0.0.0/8 };
 redef Site::private_address_space_is_local = F;
 redef NemesIIS::exempt_clients = { 198.51.100.11/32 };

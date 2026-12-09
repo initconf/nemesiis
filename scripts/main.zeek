@@ -15,7 +15,13 @@
 ##!
 ##! The path is decoded from the original request target, not from Zeek's unescaped_URI: up to
 ##! decode_passes rounds of %XX and %uXXXX decoding (%uXXXX becomes UTF-8), so double-encoded forms are
-##! seen too. This decoding approach follows Corelight's CVE-2026-142748 package (BSD-3-Clause).
+##! seen too.
+##!
+##! Adapted from Corelight's CVE-2026-142748 package, https://github.com/corelight/cve-2026-142748
+##! (commit 27b611c), Copyright (c) 2026, Corelight, Inc., BSD 3-Clause License; licence text in
+##! COPYING.corelight. Taken from it: the dot-directory + quote rule and its patterns (quote_bytes,
+##! dot_dir), escape_re, decode_token (from decode_escape), the path extraction, decode loop and
+##! limited check in inspect(), and the decode_passes / max_path_bytes options and defaults.
 ##!
 ##! Output: notice.log (Separator_URI, Separator_URI_2xx) and nemesiis.log (one line per flagged
 ##! request, keyed by uid and trans_depth). All state is per connection: no cluster messages.
@@ -102,6 +108,8 @@ global cp_names: table[string] of string = {
 	["e280a8"] = "U+2028", ["e280a9"] = "U+2029", ["c285"] = "U+0085",
 };
 
+# escape_re, decode_token and the decoding in inspect() are adapted from Corelight's CVE-2026-142748
+# package (Copyright (c) 2026, Corelight, Inc., BSD 3-Clause License; see COPYING.corelight).
 const escape_re = /%([uU][0-9a-fA-F]{4}|[0-9a-fA-F]{2})/;
 
 # One escape token ("%XX" or "%uXXXX") to bytes; %uXXXX becomes UTF-8. Lone UTF-16 surrogates are kept

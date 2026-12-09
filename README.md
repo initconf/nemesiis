@@ -3,6 +3,33 @@
 Zeek detection for CVE-2026-142748 ("NemesIIS"), an ASP.NET code-injection flaw reached through the
 URL path of a request to IIS.
 
+## Credit
+
+The detection rule and the path decoding in this package are adapted from Corelight's
+[CVE-2026-142748 package](https://github.com/corelight/cve-2026-142748) (commit 27b611c),
+Copyright (c) 2026, Corelight, Inc., used under the BSD 3-Clause License. Its licence text is in
+[`COPYING.corelight`](COPYING.corelight). Specifically, from that package:
+
+- the rule itself: a noncanonical dot directory and a curly or full-width double quote in the
+  same decoded path, and the regular expressions for both;
+- the decoding: the path taken from the request target as sent, cut at the first literal `?`,
+  an absolute-form authority removed, and decoded in repeated rounds of `%XX` and `%uXXXX`
+  (`%uXXXX` converted to UTF-8, lone UTF-16 surrogates left as written);
+- the inspection limits: the `decode_passes` and `max_path_bytes` options, their defaults (4 and
+  32768), and marking a request `limited` only when one more round would still change the path.
+
+The function that decodes one escape (`decode_token` in `scripts/main.zeek`) follows Corelight's
+`decode_escape` closely.
+
+What this package adds: every separator-class character counts (Corelight's higher-level notice
+requires U+2028), all requests on a connection are inspected, replies are followed
+(`Separator_URI_2xx`), and flagged requests are written to `nemesiis.log`. Corelight's package also
+has things this one does not, among them a notice for VB code structure in the path, an
+`Inspection_Limit` notice, Suricata rules and an HTTP/2 adapter.
+
+Corelight's name is used here only to credit its work. Corelight has not reviewed or endorsed this
+package.
+
 ## What it detects
 
 The public exploit closes the `#ExternalSource("...")` line that the ASP.NET Visual Basic code
@@ -22,9 +49,9 @@ are not flagged without the other two.
 
 The path is decoded from the request target as sent (not from Zeek's `unescaped_URI`), in up to
 `decode_passes` rounds of `%XX` and `%uXXXX` decoding, with `%uXXXX` converted to UTF-8. Double- and
-triple-encoded forms are therefore seen. This decoding approach follows Corelight's
-CVE-2026-142748 package (BSD-3-Clause); the difference is that every separator-class character
-counts here, not only U+2028.
+triple-encoded forms are therefore seen. The rule and the decoding are adapted from Corelight's
+package (see Credit); the difference is that every separator-class character counts here, not
+only U+2028.
 
 | Notice | When | Default |
 |---|---|---|
@@ -85,27 +112,68 @@ Only requests from a non-local client to a local server are examined, as decided
 | `NemesIIS::email_notes` | `{}` | notice types that get `ACTION_EMAIL` |
 | `NemesIIS::drop_notes` | `{}` | notice types that get `ACTION_DROP` (non-local, non-exempt source only); needs a NetControl backend to have an effect |
 | `NemesIIS::exempt_clients` | `{}` | client subnets never flagged, e.g. your own scanners |
-| `NemesIIS::suppress` | `10 min` | `Separator_URI` suppression per client/server pair |
+| `NemesIIS::suppress` | `10 min` | `Separator_URI` suppression per client/server pair (`redef` only) |
 | `NemesIIS::decode_passes` | `4` | decoding rounds applied to the path |
 | `NemesIIS::max_path_bytes` | `32768` | path bytes inspected; a longer path is cut and marked `limited` |
-| `NemesIIS::sep_bytes`, `quote_bytes`, `dot_dir`, `chain_marks` | see `scripts/main.zeek` | the patterns |
-
-These settings do not go into the package. Put them in your own site configuration: `local.zeek`
-in Zeek's site directory (`zeek-config --site_dir` prints it), or a file of your own loaded from
-`local.zeek` after the package. Example:
-
-    redef NemesIIS::email_notes += { NemesIIS::Separator_URI_2xx };
-    redef NemesIIS::exempt_clients += { 192.0.2.0/24 };
+| `NemesIIS::sep_bytes`, `quote_bytes`, `dot_dir`, `chain_marks` | see `scripts/main.zeek` | the patterns (`redef` only) |
 
 The package's own notice policy is `scripts/notice-policy.zeek`. It only adds the actions named in
 `email_notes` and `drop_notes`; a `Notice::policy` hook in your site configuration can act on the
 two notice types as well.
 
+## Site configuration
+
+The package runs as installed, with the defaults above (log only). There are three ways to set
+the options for your site.
+
+1. **A config file next to the package** (a clone of the repository). Copy
+   `scripts/site/site.cfg.example` to `scripts/site/site.cfg` and edit it. Loading the package is
+   then enough, with no further line in `local.zeek`: the package's `__load__.zeek` sees the file,
+   registers it with Zeek's Config framework and loads Zeek's drop action
+   (`frameworks/notice/actions/drop`). `site.cfg` is ignored by git, and the public package never
+   contains one. The file has to exist when Zeek starts.
+2. **A config file kept elsewhere** (the way to go with `zkg`, because `zkg upgrade` replaces the
+   installed package directory and a `site.cfg` inside it is lost). Copy the example, which a zkg
+   install puts in `<zkg script_dir>/packages/nemesiis/site/`, to a place of your own and add to
+   `local.zeek`:
+
+       redef Config::config_files += { "/etc/zeek/nemesiis.cfg" };
+       @load frameworks/notice/actions/drop     # only if the file sets drop_notes
+
+3. **`redef`s in `local.zeek`**, after the package is loaded:
+
+       redef NemesIIS::email_notes += { NemesIIS::Separator_URI_2xx };
+       redef NemesIIS::exempt_clients += { 192.0.2.0/24 };
+
+What to know about a config file:
+
+- It can set the options: `email_notes`, `drop_notes`, `exempt_clients`, `decode_passes` and
+  `max_path_bytes`. `suppress` and the patterns are constants and need a `redef`.
+- A value in the file **replaces** the option's value, including one set by `redef`. Do not set
+  the same option in both places, or in two config files.
+- A line that is added or changed takes effect within seconds, without a restart. A line that is
+  removed or commented out does not: the option keeps its last value until Zeek restarts.
+- Format: option name, a TAB, the value. Full names for notice types
+  (`NemesIIS::Separator_URI`), a prefix length on every subnet (`192.0.2.7/32`), no space after
+  the commas in a list of notice types, no comment after a value. A line that cannot be read is
+  skipped with a warning in `reporter.log`, and the option keeps its previous value: check
+  `config.log` after a change.
+- The file is read at startup: a notice raised in the first moments, before it has been read,
+  gets the defaults.
+- A drop needs a NetControl backend. Without one, Zeek's drop action logs an error for every
+  drop it cannot carry out.
+
 ## Blocking
 
 `NemesIIS::Separator_URI` is the notice to block on. `Separator_URI_2xx` is only raised for a
 request that already raised `Separator_URI` from the same client, so it never names a client the
-first notice missed. A reasonable split is to drop on the first and send mail on the second:
+first notice missed. A reasonable split is to drop on the first and send mail on the second. In
+a config file (see Site configuration) that is:
+
+    NemesIIS::drop_notes	NemesIIS::Separator_URI
+    NemesIIS::email_notes	NemesIIS::Separator_URI_2xx
+
+or, with `redef`s in `local.zeek`:
 
     @load frameworks/notice/actions/drop
     redef NemesIIS::drop_notes += { NemesIIS::Separator_URI };
@@ -124,7 +192,8 @@ What blocking does not do:
   `nemesiis_path_partly_inspected`, not a notice, so nothing is blocked. Watch `weird.log` for it.
 - `Separator_URI` is suppressed for `NemesIIS::suppress` (10 minutes) per client/server pair, and
   Zeek does not run the notice policy for a suppressed notice. If your blocks expire sooner than
-  that, a repeat inside the window is not blocked again: lower `NemesIIS::suppress`.
+  that, a repeat inside the window is not blocked again: lower `NemesIIS::suppress` with a `redef`
+  (it cannot be set in a config file).
 
 ## Blind spots
 
@@ -164,6 +233,8 @@ What blocking does not do:
 - A separate test calls `NemesIIS::inspect()` directly: paths longer than 10,000 bytes, a
   separator on an internal search boundary, absolute-form targets with either slash direction,
   five rounds of encoding and a path longer than `max_path_bytes`.
+- A test of the site configuration: a copy of the package with `site.cfg.example` saved as
+  `site.cfg` is loaded with one `@load`, with and without the drop line, and without the file.
 - Tests: standalone, site options, and a real cluster (manager as logger, proxy, two workers) on both
   the ZeroMQ and the Broker backends.
 - The tests pass on Zeek 8.1.1, 8.2.1 and 9.0.0-dev. `depends` names the oldest of these.

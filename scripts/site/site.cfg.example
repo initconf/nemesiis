@@ -1,0 +1,38 @@
+# nemesiis: site configuration template (Zeek Config framework).
+#
+# Copy this file to site.cfg next to it: the package then reads it on its own, with no extra
+# @load. Or keep it somewhere else (e.g. /etc/zeek/nemesiis.cfg; do this with zkg, whose upgrades
+# replace this directory) and add to local.zeek:
+#
+#     redef Config::config_files += { "/etc/zeek/nemesiis.cfg" };
+#     @load frameworks/notice/actions/drop     # only if the file sets drop_notes
+#
+# A line that is added or changed takes effect within seconds. A line that is removed or commented
+# out does NOT take effect until Zeek restarts: the option keeps its last value.
+# Format: "<option><TAB><value>": full Module::name, no "=" or ";", no comment after the value.
+# Sets are comma separated with no space after the comma; every subnet needs a prefix length
+# (192.0.2.7/32). A line that cannot be read is skipped with a warning in reporter.log: check
+# config.log after a change.
+# A value here replaces the option's value, including one set by redef in local.zeek.
+# The addresses below are RFC 5737 documentation placeholders: replace them.
+#
+# Every option is set in ONE config file only: the Config framework does not order files.
+
+# --- Mail --------------------------------------------------------------------
+# Notice types that get ACTION_EMAIL. Separator_URI_2xx means a server answered a flagged
+# request with 2xx.
+NemesIIS::email_notes	NemesIIS::Separator_URI_2xx
+
+# --- Drops -------------------------------------------------------------------
+# Notice types that get ACTION_DROP (non-local, non-exempt source only); NetControl carries it
+# out. Separator_URI is the one to block on. Off unless the line below is uncommented.
+#NemesIIS::drop_notes	NemesIIS::Separator_URI
+
+# --- Limits ------------------------------------------------------------------
+# Decoding rounds applied to the path, and path bytes inspected (the defaults are shown).
+#NemesIIS::decode_passes	4
+#NemesIIS::max_path_bytes	32768
+
+# --- Exemptions --------------------------------------------------------------
+# Clients never flagged, mailed or dropped: your own vulnerability scanners.
+NemesIIS::exempt_clients	192.0.2.0/27,203.0.113.16/28

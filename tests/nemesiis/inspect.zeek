@@ -8,6 +8,11 @@
 # @TEST-EXEC: test "$(grep -c 'separators=U+2028 quote=T dots=T' out)" = "6"
 # @TEST-EXEC: test "$(grep -c 'limited=T' out)" = "2"
 
+# A site config file (scripts/site/site.cfg) may exist next to the package; these tests check the
+# package defaults, so it is not read.
+@load base/frameworks/config
+redef Config::config_files = {};
+
 function show(label: string, target: string)
 	{
 	local v = NemesIIS::inspect(target);

@@ -29,6 +29,11 @@
 # @TEST-EXEC: test "$(grep '^198.51.100.22	' nemesiis.out | cut -f3)" = "4"
 # @TEST-EXEC: test "$(grep '^198.51.100.23	' nemesiis.out | cut -f7 | tr '\n' ' ')" = "U+2000 U+2001 U+2002 U+2003 U+2004 U+2005 U+2006 U+2007 U+2008 U+2009 U+2029 "
 
+# A site config file (scripts/site/site.cfg) may exist next to the package; these tests check the
+# package defaults, so it is not read.
+@load base/frameworks/config
+redef Config::config_files = {};
+
 redef Site::local_nets = { 10.0.0.0/8 };
 redef Site::private_address_space_is_local = F;
 redef NemesIIS::exempt_clients = { 198.51.100.11/32 };

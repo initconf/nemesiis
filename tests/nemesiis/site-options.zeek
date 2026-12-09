@@ -9,6 +9,11 @@
 # @TEST-EXEC: ! grep 'Separator_URI	' notices.out | grep -q ACTION_EMAIL
 # @TEST-EXEC: ! grep Separator_URI_2xx notices.out | grep -q ACTION_DROP
 
+# A site config file (scripts/site/site.cfg) may exist next to the package; this test sets the options
+# with redefs, so the file is not read.
+@load base/frameworks/config
+redef Config::config_files = {};
+
 redef Site::local_nets = { 10.0.0.0/8 };
 redef Site::private_address_space_is_local = F;
 redef NemesIIS::exempt_clients = { 198.51.100.11/32 };

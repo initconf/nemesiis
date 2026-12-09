@@ -2,6 +2,22 @@
 
 Releases are git tags. Each section below is the public release note for that tag.
 
+## 0.3.0
+
+Site configuration without a second `@load`, and explicit credit to Corelight.
+
+- Credit for Corelight's CVE-2026-142748 package made explicit: the detection rule, the path decoding
+  and the inspection limits (since 0.2.0) are adapted from it. Its BSD 3-Clause licence text is now
+  included as `COPYING.corelight`, the README has a Credit section, and `scripts/main.zeek` carries
+  the notice.
+
+- New `scripts/site/site.cfg.example`. Saved as `scripts/site/site.cfg`, it is read through Zeek's
+  Config framework whenever the package is loaded; the package's `__load__.zeek` checks for the
+  file. A config file can set `drop_notes`, `email_notes`, `exempt_clients`, `decode_passes` and
+  `max_path_bytes`; a line that is added or changed takes effect without a restart.
+- With a `site.cfg` present, Zeek's drop action is loaded as well.
+- Without the file nothing changes: the package runs log only, as before.
+
 ## 0.2.1
 
 Documentation only: the README has a section on blocking (which notice to block on, what the drop
