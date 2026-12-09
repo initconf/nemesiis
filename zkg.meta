@@ -1,6 +1,6 @@
 [package]
-summary = Detects NemesIIS (CVE-2026-142748) exploit attempts: line-separator characters in inbound HTTP request URIs.
-description = Detection for NemesIIS (CVE-2026-142748, ASP.NET code injection through the URL path): line-separator-class characters (U+2000-U+200A, U+2028, U+2029, U+0085; raw, percent-encoded or percent-u-encoded) in inbound HTTP request URIs, and 2xx replies to such requests. Writes nemesiis.log; notices are log only by default.
+summary = Detects NemesIIS (CVE-2026-142748) exploit attempts: a line-separator character, a curly quote and a dot directory in the decoded path of an inbound HTTP request.
+description = Detection for NemesIIS (CVE-2026-142748, ASP.NET code injection through the URL path): a line-separator-class character (U+2000-U+200A, U+2028, U+2029, U+0085), a curly or full-width double quote and a noncanonical dot directory together in the decoded path of an inbound HTTP request (percent and percent-u escapes decoded in up to four rounds), and 2xx replies to such requests. Writes nemesiis.log; notices are log only by default.
 script_dir = scripts
 test_command = cd tests && btest -d
 tags = iis, asp.net, dotnet, http, rce, cve-2026-142748, nemesiis

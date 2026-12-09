@@ -13,3 +13,8 @@ NemesIIS::Separator_URI	198.51.100.12	Notice::ACTION_DROP,Notice::ACTION_LOG
 NemesIIS::Separator_URI	198.51.100.13	Notice::ACTION_DROP,Notice::ACTION_LOG
 NemesIIS::Separator_URI	198.51.100.14	Notice::ACTION_DROP,Notice::ACTION_LOG
 NemesIIS::Separator_URI_2xx	198.51.100.14	Notice::ACTION_EMAIL,Notice::ACTION_LOG
+NemesIIS::Separator_URI	198.51.100.20	Notice::ACTION_DROP,Notice::ACTION_LOG
+NemesIIS::Separator_URI	198.51.100.21	Notice::ACTION_DROP,Notice::ACTION_LOG
+NemesIIS::Separator_URI	198.51.100.24	Notice::ACTION_DROP,Notice::ACTION_LOG
+NemesIIS::Separator_URI	198.51.100.22	Notice::ACTION_DROP,Notice::ACTION_LOG
+NemesIIS::Separator_URI	198.51.100.23	Notice::ACTION_DROP,Notice::ACTION_LOG

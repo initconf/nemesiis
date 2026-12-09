@@ -5,7 +5,7 @@
 # @TEST-EXEC: zeek-cut note src actions < notice.log > notices.out
 # @TEST-EXEC: btest-diff notices.out
 # @TEST-EXEC: test "$(grep Separator_URI_2xx notices.out | grep -c ACTION_EMAIL)" = "3"
-# @TEST-EXEC: test "$(grep 'Separator_URI	' notices.out | grep -c ACTION_DROP)" = "11"
+# @TEST-EXEC: test "$(grep 'Separator_URI	' notices.out | grep -c ACTION_DROP)" = "16"
 # @TEST-EXEC: ! grep 'Separator_URI	' notices.out | grep -q ACTION_EMAIL
 # @TEST-EXEC: ! grep Separator_URI_2xx notices.out | grep -q ACTION_DROP
 

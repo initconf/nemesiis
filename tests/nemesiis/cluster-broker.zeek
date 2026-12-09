@@ -1,6 +1,6 @@
 # @TEST-DOC: Same as cluster.zeek on the Broker backend. Manager-as-logger, 1 proxy, 2 workers; worker-1 reads the
-# full synthetic trace, worker-2 a benign-only trace. The manager must get 11 Separator_URI,
-# 3 Separator_URI_2xx (198.51.100.2, .8, .14), 11 nemesiis.log lines, log only.
+# full synthetic trace, worker-2 a benign-only trace. The manager must get 16 Separator_URI,
+# 3 Separator_URI_2xx (198.51.100.2, .8, .14), 26 nemesiis.log lines, log only.
 #
 # @TEST-GROUP: cluster
 #
@@ -26,9 +26,9 @@
 # @TEST-EXEC: btest-diff notices.out
 # @TEST-EXEC: zeek-cut id.orig_h trans_depth uri separators chain status_code < manager/nemesiis.log | sort > nemesiis.out
 # @TEST-EXEC: btest-diff nemesiis.out
-# @TEST-EXEC: test "$(grep -c 'Separator_URI	' notices.out)" = "11"
+# @TEST-EXEC: test "$(grep -c 'Separator_URI	' notices.out)" = "16"
 # @TEST-EXEC: test "$(grep -c Separator_URI_2xx notices.out)" = "3"
-# @TEST-EXEC: test "$(wc -l < nemesiis.out)" = "11"
+# @TEST-EXEC: test "$(wc -l < nemesiis.out)" = "26"
 # @TEST-EXEC: ! grep -qE 'ACTION_EMAIL|ACTION_DROP' notices.out
 
 # @TEST-START-FILE cluster-layout.zeek
@@ -143,12 +143,12 @@ event go()
 
 # @TEST-START-FILE check-log.sh
 #!/bin/sh
-# Touch DONE once the manager has all 14 notices and all 11 nemesiis.log lines. The no-reply line is
+# Touch DONE once the manager has all 19 notices and all 26 nemesiis.log lines. The no-reply line is
 # written when its connection is removed; the trace's tail connection advances time past
 # tcp_close_delay so that happens while the trace is read, not at shutdown.
 [ -f DONE ] && exit 0
 [ -f notice.log ] && [ -f nemesiis.log ] || exit 0
-if [ "$(grep -c NemesIIS:: notice.log)" -ge 14 ] && [ "$(grep -vc '^#' nemesiis.log)" -ge 11 ]; then
+if [ "$(grep -c NemesIIS:: notice.log)" -ge 19 ] && [ "$(grep -vc '^#' nemesiis.log)" -ge 26 ]; then
 	sleep 2
 	echo "DONE" > DONE
 fi

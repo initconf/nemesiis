@@ -1,10 +1,21 @@
-##! NemesIIS (CVE-2026-142748): line-separator-class characters in inbound HTTP request URIs.
+##! NemesIIS (CVE-2026-142748): line-separator-class characters in the path of an inbound HTTP request
+##! that also has the exploit's structure.
 ##!
 ##! The public exploit for this ASP.NET flaw ends the #ExternalSource("...") line that the VB code
-##! generator writes, by putting U+2028 (with curly quotes) in the URL path. U+200A has also been used
-##! in its place. Zeek's unescape_URI() turns %E2%80%A8 into raw bytes, so one byte pattern on
-##! unescaped_URI covers raw and %-encoded forms. %uXXXX is decoded as UTF-16 (%u2028 -> 0x20 0x28),
-##! so those forms are matched on original_URI instead.
+##! generator writes, by putting a line separator (U+2028) and curly quotes into the URL path, and
+##! reaches the vulnerable page through a legacy "/.../" traversal. U+200A has also been used in place
+##! of U+2028, so every separator-class character counts here, not only U+2028.
+##!
+##! A request is flagged when its decoded path (the part before the first literal "?") contains:
+##!   - a separator: U+2000-U+200A, U+2028, U+2029 or U+0085, AND
+##!   - a curly or full-width double quote (U+201C, U+201D, U+FF02), AND
+##!   - a noncanonical dot directory ("/.../" or "/.. /", either slash direction).
+##! Separators alone are common in ordinary URLs (typographic spaces in file names), so they are not
+##! flagged without the other two.
+##!
+##! The path is decoded from the original request target, not from Zeek's unescaped_URI: up to
+##! decode_passes rounds of %XX and %uXXXX decoding (%uXXXX becomes UTF-8), so double-encoded forms are
+##! seen too. This decoding approach follows Corelight's CVE-2026-142748 package (BSD-3-Clause).
 ##!
 ##! Output: notice.log (Separator_URI, Separator_URI_2xx) and nemesiis.log (one line per flagged
 ##! request, keyed by uid and trans_depth). All state is per connection: no cluster messages.
@@ -19,7 +30,7 @@ export {
 	global log_policy: Log::PolicyHook;
 
 	redef enum Notice::Type += {
-		## Inbound request URI holds a line-separator-class character (raw, %-encoded or %u-encoded).
+		## Inbound request path has a separator-class character, a curly quote and a dot directory.
 		Separator_URI,
 		## The server answered such a request with a 2xx status.
 		Separator_URI_2xx,
@@ -32,26 +43,51 @@ export {
 		trans_depth: count   &log;
 		method:      string  &log;
 		host:        string  &log &optional;
-		## The URI as sent (not unescaped), whole.
+		## The URI as sent (not decoded), whole.
 		uri:         string  &log;
-		## Separator code points found, sorted, e.g. "U+200A,U+2028".
+		## Separator code points found in the decoded path, sorted, e.g. "U+200A,U+2028".
 		separators:  string  &log;
-		## URI also carries a marker of the public WinSxS chain (winsxs, aspnet_webadmin, /(X(, /.../).
+		## The decoded path also has a marker of the public WinSxS chain (winsxs, aspnet_webadmin, /(X().
 		chain:       bool    &log;
+		## Decoding rounds that changed the path (2 or more means nested encoding).
+		decode_rounds: count &log;
+		## The path was longer than max_path_bytes or still encoded after decode_passes: only part of it
+		## was inspected. A request that is not flagged for that reason has no line here; it raises the
+		## weird "nemesiis_path_partly_inspected".
+		limited:     bool    &log;
 		status_code: count   &log &optional;
 		resp_len:    count   &log &optional;
 	};
 
-	## U+2000-U+200A, U+2028, U+2029 as UTF-8 bytes, and U+0085; applied to unescaped_URI.
+	## Separator-class characters as UTF-8 bytes: U+2000-U+200A, U+2028, U+2029, U+0085.
 	const sep_bytes = /\xe2\x80[\x80-\x8a\xa8\xa9]|\xc2\x85/ &redef;
-	## %u forms of the same characters; applied to original_URI.
-	const sep_u = /%[uU](200[0-9aA]|202[89]|0085)/ &redef;
+	## Curly and full-width double quotes: U+201C, U+201D, U+FF02.
+	const quote_bytes = /\xe2\x80[\x9c\x9d]|\xef\xbc\x82/ &redef;
+	## Noncanonical dot directory: three or more dots, or two dots followed by spaces.
+	const dot_dir = /[\/\\](\.{3,}\x20*|\.\.\x20+)[\/\\]/ &redef;
 	## Markers of the public chain; they only set the chain flag.
-	const chain_marks = /[wW][iI][nN][sS][xX][sS]|[aA][sS][pP][nN][eE][tT]_[wW][eE][bB][aA][dD][mM][iI][nN]|\/\([xX]\(|\/\.\.\.\// &redef;
+	const chain_marks = /[wW][iI][nN][sS][xX][sS]|[aA][sS][pP][nN][eE][tT]_[wW][eE][bB][aA][dD][mM][iI][nN]|\/\([xX]\(/ &redef;
+	## Decoding rounds applied to the path.
+	option decode_passes = 4;
+	## Path bytes inspected; a longer path is inspected up to this length and marked limited.
+	option max_path_bytes = 32768;
 	## Separator_URI suppression per (client, server).
 	const suppress = 10 min &redef;
 	## Clients never flagged (for example the site's own vulnerability scanners).
 	option exempt_clients: set[subnet] = {};
+
+	## Result of inspecting one request target.
+	type Verdict: record {
+		separators: string;
+		quote:      bool;
+		dots:       bool;
+		chain:      bool;
+		rounds:     count;
+		limited:    bool;
+	};
+
+	## Decode and inspect a request target (the original URI). Exported for tests and hunting.
+	global inspect: function(target: string): Verdict;
 }
 
 redef record connection += {
@@ -66,22 +102,81 @@ global cp_names: table[string] of string = {
 	["e280a8"] = "U+2028", ["e280a9"] = "U+2029", ["c285"] = "U+0085",
 };
 
-## Sorted, comma-joined code points found in the URI ("%u" forms reported as U+XXXX too).
-function names(unescaped: string, original: string): string
+const escape_re = /%([uU][0-9a-fA-F]{4}|[0-9a-fA-F]{2})/;
+
+# One escape token ("%XX" or "%uXXXX") to bytes; %uXXXX becomes UTF-8. Lone UTF-16 surrogates are kept
+# as written.
+function decode_token(tok: string): string
 	{
-	local out: set[string];
-	for ( m in find_all(unescaped, sep_bytes) )
+	if ( |tok| == 3 )
+		return hexstr_to_bytestring(tok[1:3]);
+	local cp = bytestring_to_count(hexstr_to_bytestring(tok[2:6]));
+	if ( cp >= 0xd800 && cp <= 0xdfff )
+		return tok;
+	if ( cp < 0x80 )
+		return hexstr_to_bytestring(fmt("%02x", cp));
+	if ( cp < 0x800 )
+		return hexstr_to_bytestring(fmt("%02x%02x", 0xc0 + cp / 64, 0x80 + cp % 64));
+	return hexstr_to_bytestring(fmt("%02x%02x%02x", 0xe0 + cp / 4096, 0x80 + (cp / 64) % 64, 0x80 + cp % 64));
+	}
+
+function inspect(target: string): Verdict
+	{
+	local v = Verdict($separators="", $quote=F, $dots=F, $chain=F, $rounds=0, $limited=F);
+
+	# Path only: cut at the first literal "?" before decoding, and drop an absolute-form authority.
+	local path = split_string1(target, /\?/)[0];
+	path = sub(path, /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\/\\?#]*/, "");
+	if ( |path| > max_path_bytes )
 		{
-		local h = bytestring_to_hexstr(m);
-		add out[h in cp_names ? cp_names[h] : "0x" + h];
+		path = path[0:max_path_bytes];
+		v$limited = T;
 		}
-	for ( m in find_all(original, sep_u) )
-		add out["U+" + to_upper(m[2:])];
-	local v: vector of string;
-	for ( x in out )
-		v += x;
-	sort(v, strcmp);
-	return join_string_vec(v, ",");
+
+	while ( v$rounds < decode_passes && escape_re in path )
+		{
+		local parts = split_string_all(path, escape_re);
+		for ( i in parts )
+			if ( i % 2 == 1 )
+				parts[i] = decode_token(parts[i]);
+		local decoded = join_string_vec(parts, "");
+		if ( decoded == path )
+			break;
+		path = decoded;
+		++v$rounds;
+		}
+	if ( v$rounds == decode_passes && escape_re in path )
+		{
+		# Only a limit if one more round would still change something.
+		local rest = split_string_all(path, escape_re);
+		for ( j in rest )
+			if ( j % 2 == 1 && decode_token(rest[j]) != rest[j] )
+				v$limited = T;
+		}
+
+	# find_all() returns nothing for a string longer than max_find_all_string_length (10000 by
+	# default), so the path is searched in pieces. The pieces overlap by two bytes, so a three-byte
+	# character on a boundary is still found.
+	local found: set[string];
+	local off = 0;
+	while ( off < |path| )
+		{
+		for ( m in find_all(path[off:off + 8002], sep_bytes) )
+			{
+			local h = bytestring_to_hexstr(m);
+			add found[h in cp_names ? cp_names[h] : "0x" + h];
+			}
+		off += 8000;
+		}
+	local names: vector of string;
+	for ( x in found )
+		names += x;
+	sort(names, strcmp);
+	v$separators = join_string_vec(names, ",");
+	v$quote = quote_bytes in path;
+	v$dots = dot_dir in path;
+	v$chain = chain_marks in path;
+	return v;
 	}
 
 event zeek_init() &priority=5
@@ -93,25 +188,32 @@ event http_request(c: connection, method: string, original_URI: string, unescape
 	{
 	if ( Site::is_local_addr(c$id$orig_h) || ! Site::is_local_addr(c$id$resp_h) )
 		return;
-	if ( sep_bytes !in unescaped_URI && sep_u !in original_URI )
-		return;
 	if ( c$id$orig_h in exempt_clients )
 		return;
 
+	local v = inspect(original_URI);
+	if ( v$separators == "" || ! v$quote || ! v$dots )
+		{
+		# Not flagged, but not fully inspected either: leave a trace in weird.log.
+		if ( v$limited )
+			Reporter::conn_weird("nemesiis_path_partly_inspected", c);
+		return;
+		}
+
 	local depth = c?$http ? c$http$trans_depth : 0;
-	local chain = chain_marks in unescaped_URI;
-	local seps = names(unescaped_URI, original_URI);
 	local i = Info($ts=network_time(), $uid=c$uid, $id=c$id, $trans_depth=depth, $method=method,
-	               $uri=original_URI, $separators=seps, $chain=chain);
+	               $uri=original_URI, $separators=v$separators, $chain=v$chain,
+	               $decode_rounds=v$rounds, $limited=v$limited);
 	if ( ! c?$nemesiis )
 		c$nemesiis = table();
 	c$nemesiis[depth] = i;
 
 	NOTICE([$note=Separator_URI, $conn=c,
-	        $msg=fmt("NemesIIS separator %s in URI (%s) %s -> %s:%s %s", seps,
-	                 chain ? "chain path" : "no chain path", c$id$orig_h, c$id$resp_h, c$id$resp_p, method),
+	        $msg=fmt("NemesIIS separator %s with quote and dot directory in path (%s) %s -> %s:%s %s",
+	                 v$separators, v$chain ? "chain path" : "no chain path",
+	                 c$id$orig_h, c$id$resp_h, c$id$resp_p, method),
 	        $sub=original_URI,
-	        $identifier=cat(c$id$orig_h, c$id$resp_h), $suppress_for=suppress]);
+	        $identifier=fmt("%s-%s", c$id$orig_h, c$id$resp_h), $suppress_for=suppress]);
 	}
 
 event http_message_done(c: connection, is_orig: bool, stat: http_message_stat)
